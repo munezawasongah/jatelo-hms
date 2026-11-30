@@ -85,6 +85,7 @@ function suite(makeDb, mode) {
 
   let access;
   let cookie;
+  let csrf;
 
   it('rejects unknown users and wrong passwords with the same message', async () => {
     const a = await fc(request(app).post('/api/auth/login')).send(
@@ -110,6 +111,7 @@ function suite(makeDb, mode) {
     expect(raw).toMatch(/Path=\/api\/auth/);
     access = res.body.accessToken;
     cookie = cookieFrom(res);
+    csrf = res.body.csrfToken;
 
     const me = await request(app).get('/api/auth/me').set('authorization', `Bearer ${access}`);
     expect(me.status).toBe(200);
@@ -144,17 +146,20 @@ function suite(makeDb, mode) {
   });
 
   it('rotates refresh tokens and kills the session when an old one is replayed', async () => {
-    const r1 = await request(app).post('/api/auth/refresh').set('cookie', cookie);
+    const refresh = (c, token) =>
+      request(app).post('/api/auth/refresh').set('cookie', c).set('x-csrf-token', token);
+    const r1 = await refresh(cookie, csrf);
     expect(r1.status).toBe(200);
     const cookie2 = cookieFrom(r1);
     expect(cookie2).not.toBe(cookie);
+    expect(r1.body.csrfToken).not.toBe(csrf);
 
-    const replay = await request(app).post('/api/auth/refresh').set('cookie', cookie);
+    const replay = await refresh(cookie, csrf);
     expect(replay.status).toBe(401);
     expect(replay.body.error.code).toBe('SESSION_REVOKED');
 
     // The thief's replay ended the whole session, including the newest token.
-    expect((await request(app).post('/api/auth/refresh').set('cookie', cookie2)).status).toBe(401);
+    expect((await refresh(cookie2, r1.body.csrfToken)).status).toBe(401);
     expect(
       (await request(app).get('/api/auth/me').set('authorization', `Bearer ${r1.body.accessToken}`))
         .status,

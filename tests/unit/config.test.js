@@ -36,6 +36,17 @@ describe('config loader', () => {
     expect(Object.isFrozen(c.db.pool)).toBe(true);
   });
 
+  it('has safe defaults for rate limits and log retention', () => {
+    const c = loadConfig(localPg);
+    expect(c.auth.rateLimit).toEqual({ windowMs: 60000, max: 300 });
+    expect(c.auth.authRateLimit).toEqual({ windowMs: 900000, max: 30 });
+    expect(c.logging.retentionDays).toBe(30);
+    const custom = loadConfig({ ...localPg, AUTH_RATE_LIMIT_MAX: '10', LOG_RETENTION_DAYS: '90' });
+    expect(custom.auth.authRateLimit.max).toBe(10);
+    expect(custom.logging.retentionDays).toBe(90);
+    expect(issuesOf({ ...localPg, LOG_RETENTION_DAYS: '0' })).toMatch(/LOG_RETENTION_DAYS/);
+  });
+
   it('treats empty values as unset', () => {
     const c = loadConfig({ ...localPg, PORT: '', LOG_LEVEL: '  ' });
     expect(c.port).toBe(4000);

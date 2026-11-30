@@ -3,17 +3,26 @@
  *
  * The refresh token travels only in an httpOnly, SameSite=Strict cookie scoped to /api/auth,
  * so page scripts can never read it. The access token is returned in the JSON body.
+ *
+ * CSRF: every sign-in and refresh also returns a CSRF token (in the JSON body and in the
+ * readable hms_csrf cookie). /api/auth/refresh only works when that token comes back in the
+ * X-CSRF-Token header, so another website can never make the browser refresh a session,
+ * even in browsers that ignore SameSite.
  */
 import { Router } from 'express';
 import { requireAuth, requestMeta, accessFor } from '../../http/middleware.js';
+import { AppError } from '../../core/errors.js';
+import { CSRF_COOKIE, CSRF_HEADER } from '../../http/security.js';
+import { recordAudit } from '../audit/service.js';
 import { getUser } from '../users/service.js';
 
 export const REFRESH_COOKIE = 'hms_rt';
 
 /**
- * @param {{ auth: ReturnType<typeof import('./service.js').createAuthService>, config: any }} deps
+ * @param {{ auth: ReturnType<typeof import('./service.js').createAuthService>, config: any,
+ *           csrf: ReturnType<typeof import('../../http/security.js').createCsrf> }} deps
  */
-export function authRoutes({ auth, config }) {
+export function authRoutes({ auth, config, csrf }) {
   const r = Router();
   const cookieOpts = {
     httpOnly: true,
@@ -22,14 +31,21 @@ export function authRoutes({ auth, config }) {
     path: '/api/auth',
   };
 
-  /** Send tokens: refresh token as cookie, everything else as JSON. */
+  // Readable by the app's own pages (not httpOnly) so it survives a page reload.
+  const csrfCookieOpts = { ...cookieOpts, httpOnly: false, path: '/' };
+
+  /** Send tokens: refresh token as cookie, CSRF token as cookie + JSON, the rest as JSON. */
   const sendSession = (res, result) => {
     const { refreshToken, refreshExpiresAt, ...body } = result;
-    res.cookie(REFRESH_COOKIE, refreshToken, {
-      ...cookieOpts,
-      expires: new Date(refreshExpiresAt),
-    });
-    res.json(body);
+    const csrfToken = csrf.tokenFor(refreshToken);
+    const expires = new Date(refreshExpiresAt);
+    res.cookie(REFRESH_COOKIE, refreshToken, { ...cookieOpts, expires });
+    res.cookie(CSRF_COOKIE, csrfToken, { ...csrfCookieOpts, expires });
+    res.json({ ...body, csrfToken });
+  };
+  const clearSession = (res) => {
+    res.clearCookie(REFRESH_COOKIE, cookieOpts);
+    res.clearCookie(CSRF_COOKIE, csrfCookieOpts);
   };
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 
@@ -59,10 +75,22 @@ export function authRoutes({ auth, config }) {
   r.post(
     '/refresh',
     wrap(async (req, res) => {
+      const token = req.cookies?.[REFRESH_COOKIE];
+      if (token && !csrf.verify(token, req.get(CSRF_HEADER))) {
+        // The session stays valid: the real app can still refresh with the right token.
+        await recordAudit(req.ctx, {
+          action: 'security.csrf_rejected',
+          entityType: 'route',
+          outcome: 'denied',
+          reason: req.get(CSRF_HEADER) ? 'csrf_token_mismatch' : 'csrf_token_missing',
+          metadata: { path: '/api/auth/refresh', origin: req.get('origin') ?? null },
+        });
+        throw new AppError(403, 'CSRF_FAILED', 'Security check failed. Please sign in again.');
+      }
       try {
-        sendSession(res, await auth.refresh(req.ctx, req.cookies?.[REFRESH_COOKIE]));
+        sendSession(res, await auth.refresh(req.ctx, token));
       } catch (err) {
-        res.clearCookie(REFRESH_COOKIE, cookieOpts);
+        clearSession(res);
         throw err;
       }
     }),
@@ -75,7 +103,7 @@ export function authRoutes({ auth, config }) {
     authed,
     wrap(async (req, res) => {
       await auth.logout(req.ctx, req.auth.sessionId);
-      res.clearCookie(REFRESH_COOKIE, cookieOpts);
+      clearSession(res);
       res.status(204).end();
     }),
   );
@@ -85,7 +113,7 @@ export function authRoutes({ auth, config }) {
     authed,
     wrap(async (req, res) => {
       await auth.logoutAll(req.ctx, req.auth.userId);
-      res.clearCookie(REFRESH_COOKIE, cookieOpts);
+      clearSession(res);
       res.status(204).end();
     }),
   );

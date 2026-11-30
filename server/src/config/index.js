@@ -70,6 +70,8 @@ const EnvSchema = z.object({
   LOGIN_LOCKOUT_MINUTES: int(15, 1, 1440),
   RATE_LIMIT_WINDOW_MS: int(60000, 1000),
   RATE_LIMIT_MAX: int(300, 1),
+  AUTH_RATE_LIMIT_WINDOW_MS: int(900000, 1000),
+  AUTH_RATE_LIMIT_MAX: int(30, 1),
 
   TLS_CERT_PATH: str(),
   TLS_KEY_PATH: str(),
@@ -130,6 +132,7 @@ const EnvSchema = z.object({
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   LOG_DIR: str('./logs'),
+  LOG_RETENTION_DAYS: int(30, 1, 3650),
   SENTRY_DSN: str(),
 });
 
@@ -250,6 +253,7 @@ export function loadConfig(env) {
       loginMaxAttempts: e.LOGIN_MAX_ATTEMPTS,
       loginLockoutMinutes: e.LOGIN_LOCKOUT_MINUTES,
       rateLimit: { windowMs: e.RATE_LIMIT_WINDOW_MS, max: e.RATE_LIMIT_MAX },
+      authRateLimit: { windowMs: e.AUTH_RATE_LIMIT_WINDOW_MS, max: e.AUTH_RATE_LIMIT_MAX },
     },
     tls: {
       certPath: abs(e.TLS_CERT_PATH),
@@ -319,7 +323,12 @@ export function loadConfig(env) {
       icd11: { clientId: e.ICD11_CLIENT_ID, clientSecret: e.ICD11_CLIENT_SECRET },
       dhis2: { baseUrl: e.DHIS2_BASE_URL, username: e.DHIS2_USERNAME, password: e.DHIS2_PASSWORD },
     },
-    logging: { level: e.LOG_LEVEL, dir: abs(e.LOG_DIR), sentryDsn: e.SENTRY_DSN },
+    logging: {
+      level: e.LOG_LEVEL,
+      dir: abs(e.LOG_DIR),
+      retentionDays: e.LOG_RETENTION_DAYS,
+      sentryDsn: e.SENTRY_DSN,
+    },
   };
 
   return deepFreeze(config);

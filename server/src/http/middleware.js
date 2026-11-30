@@ -101,9 +101,14 @@ export function errorHandler(err, req, res, _next) {
       .status(413)
       .json({ error: { code: 'TOO_LARGE', message: 'Request body is too large' } });
   }
-  logError(err, { method: req.method, path: req.path });
+  if (req.log) req.log.error({ err }, err?.message ?? 'Unhandled error');
+  else logError(err, { method: req.method, path: req.path });
   return res.status(500).json({
-    error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. The error has been logged.' },
+    error: {
+      code: 'INTERNAL_ERROR',
+      message: 'Something went wrong. The error has been logged.',
+      ...(req.id ? { requestId: String(req.id) } : {}),
+    },
   });
 }
 

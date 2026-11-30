@@ -10,7 +10,8 @@ describe('uuidv7', () => {
   });
 
   it('embeds the creation timestamp', () => {
-    const t = Date.UTC(2026, 10, 30, 12, 0, 0, 123) + 10_000_000; // well after earlier calls
+    // Ahead of the real clock, so it is always after every earlier call in this file.
+    const t = Date.now() + 3_600_000 + 123;
     expect(uuidv7Timestamp(uuidv7(t))).toBe(t);
   });
 
