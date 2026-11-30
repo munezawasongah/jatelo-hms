@@ -6,12 +6,19 @@
   "type": "module",
   "scripts": {
     "migrate": "node bin/migrate.js",
-    "facility:init": "node bin/init-facility.js"
+    "facility:init": "node bin/init-facility.js",
+    "start": "node src/server.js",
+    "user:create": "node bin/create-user.js"
   },
   "dependencies": {
     "@jatelo-hms/shared": "0.1.0",
+    "argon2": "^0.44.0",
     "better-sqlite3-multiple-ciphers": "^12.11.1",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "jose": "^6.2.18",
     "knex": "^3.3.0",
+    "otplib": "^12.0.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   }

@@ -40,8 +40,9 @@ export function withTrx(ctx, trx) {
  * @param {WriteContext} ctx
  * @param {string|null} facilityId null for global tables (organizations, facilities)
  * @param {Record<string, unknown>} data snake_case columns
+ * @param {{ local?: boolean }} [opts] local: node-only table (no hlc / origin_device_id)
  */
-export function newRow(ctx, facilityId, data) {
+export function newRow(ctx, facilityId, data, { local = false } = {}) {
   const ts = ctx.now().toISOString();
   const row = {
     id: uuidv7(),
@@ -51,8 +52,7 @@ export function newRow(ctx, facilityId, data) {
     version: 1,
     is_deleted: false,
     deleted_at: null,
-    hlc: ctx.clock.tick(),
-    origin_device_id: ctx.deviceId,
+    ...(local ? {} : { hlc: ctx.clock.tick(), origin_device_id: ctx.deviceId }),
     ...data,
   };
   if (facilityId !== null) row.facility_id = facilityId;
