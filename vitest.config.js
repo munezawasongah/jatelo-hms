@@ -6,6 +6,8 @@ export default defineConfig({
     exclude: ['**/node_modules/**', 'tests/e2e/**', 'tests/load/**'],
     environment: 'node',
     testTimeout: 20000,
+    // Integration tests share one PostgreSQL test database, so files run one at a time.
+    fileParallelism: false,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

@@ -11,3 +11,23 @@ export {
   compareHlc,
 } from './sync/hlc.js';
 export { SYNC_KINDS, isSyncKind } from './sync/kinds.js';
+export {
+  DOC_TYPES,
+  FACILITY_CODE_RE,
+  DEVICE_CODE_RE,
+  docTypeByCode,
+  periodKey,
+  deviceCodeFor,
+  formatDocNumber,
+  parseDocNumber,
+} from './numbering.js';
+export {
+  KENYA_COUNTIES,
+  KEPH_LEVELS,
+  FACILITY_OWNERSHIP,
+  KRA_PIN_RE,
+  isCountyCode,
+  countyName,
+  normalizeKenyanPhone,
+} from './reference/kenya.js';
+export * as tenancySchemas from './schemas/tenancy.js';

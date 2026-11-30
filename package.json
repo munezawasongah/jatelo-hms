@@ -25,7 +25,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "check": "npm run lint && npm run format:check && npm test",
-    "db:migrate": "npm run migrate -w @jatelo-hms/server --"
+    "db:migrate": "npm run migrate -w @jatelo-hms/server --",
+    "facility:init": "npm run facility:init -w @jatelo-hms/server --"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

@@ -5,7 +5,8 @@
   "description": "API server shared by the cloud deployment and the on-premise facility server",
   "type": "module",
   "scripts": {
-    "migrate": "node bin/migrate.js"
+    "migrate": "node bin/migrate.js",
+    "facility:init": "node bin/init-facility.js"
   },
   "dependencies": {
     "@jatelo-hms/shared": "0.1.0",
