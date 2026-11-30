@@ -17,7 +17,9 @@ describe('uuidv7', () => {
   it('is unique and strictly increasing across 50,000 rapid calls', () => {
     const ids = Array.from({ length: 50_000 }, () => uuidv7());
     expect(new Set(ids).size).toBe(ids.length);
-    for (let i = 1; i < ids.length; i += 1) expect(ids[i] > ids[i - 1]).toBe(true);
+    // One assertion over the whole run (not 50,000 separate ones): keeps the test fast.
+    const outOfOrder = ids.findIndex((id, i) => i > 0 && id <= ids[i - 1]);
+    expect(outOfOrder).toBe(-1);
   });
 
   it('never goes backwards when the system clock jumps back', () => {
