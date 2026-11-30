@@ -5,6 +5,7 @@
  * Order matters:
  *   request id + request log → security headers → CORS → health (no auth, no limits)
  *   → no-store → body/cookies → write context → cross-site guard → rate limits → API routes
+ *   → the built client app (client/dist), when present
  */
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -21,6 +22,7 @@ import { breakGlassRoutes } from '../modules/break-glass/routes.js';
 import { recordAudit } from '../modules/audit/service.js';
 import { writeContext, notFound, errorHandler } from './middleware.js';
 import { healthRoutes } from './health.js';
+import { clientApp, DEFAULT_CLIENT_DIR } from './client.js';
 import {
   requestLogger,
   securityHeaders,
@@ -35,10 +37,11 @@ import {
 
 /**
  * @param {{ config: any, db: import('knex').Knex, clock: any, now?: () => Date,
- *           logger?: import('pino').Logger }} deps
- *   now: override the clock (tests only); logger: defaults to the process logger
+ *           logger?: import('pino').Logger, clientDir?: string }} deps
+ *   now: override the clock (tests only); logger: defaults to the process logger;
+ *   clientDir: the built client app (defaults to client/dist)
  */
-export function createApp({ config, db, clock, now, logger }) {
+export function createApp({ config, db, clock, now, logger, clientDir = DEFAULT_CLIENT_DIR }) {
   const log = logger ?? getLogger() ?? createLogger(config);
   const tokens = createTokenService(config);
   const auth = createAuthService({ config, tokens, encryptionKey: encryptionKeyFrom(config) });
@@ -86,6 +89,9 @@ export function createApp({ config, db, clock, now, logger }) {
   app.use('/api/audit', auditRoutes({ auth }));
   app.use('/api/break-glass', breakGlassRoutes({ auth }));
   app.use('/api', rbacRoutes({ auth }));
+
+  const client = clientApp(clientDir);
+  if (client) app.use(client);
 
   app.use(notFound);
   app.use(errorHandler);

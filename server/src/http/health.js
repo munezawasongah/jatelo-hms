@@ -1,7 +1,8 @@
 /**
  * Health endpoints (no sign-in, not rate-limited, not request-logged):
  *
- *  GET /health        what this server is: product, version, mode, facility, server time.
+ *  GET /health        what this server is: product, version, mode, facility, server time and
+ *                     the sign-in policy the app enforces offline (idle lock, offline login).
  *                     The app uses it to find the facility server on the LAN and to check
  *                     its own clock against the server's.
  *  GET /health/live   the process is running (liveness probe).
@@ -48,6 +49,13 @@ export function healthRoutes({ config, db, state }) {
       ...(config.mode === 'local' ? { facilityCode: config.facility.code } : {}),
       time: new Date().toISOString(),
       uptimeSeconds: Math.round((Date.now() - started) / 1000),
+      // Rules the app enforces on its own, including while offline.
+      policy: {
+        idleLockMinutes: config.auth.idleLockMinutes,
+        offlineLoginMaxHours: config.auth.offlineLoginMaxHours,
+        loginMaxAttempts: config.auth.loginMaxAttempts,
+        loginLockoutMinutes: config.auth.loginLockoutMinutes,
+      },
     }),
   );
 

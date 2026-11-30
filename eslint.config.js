@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import prettier from 'eslint-config-prettier';
+import react from 'eslint-plugin-react';
 
 export default [
   {
@@ -40,10 +41,25 @@ export default [
   {
     // Browser code (PWA + service worker)
     files: ['client/**/*.{js,jsx}'],
+    plugins: { react },
     languageOptions: {
       globals: { ...globals.browser, ...globals.serviceworker },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    settings: { react: { version: '18.3', pragma: 'h' } },
+    rules: {
+      // Components used only in JSX count as used.
+      'react/jsx-uses-vars': 'error',
+      'react/jsx-key': 'error',
+      'react/jsx-no-duplicate-props': 'error',
+      'react/jsx-no-target-blank': 'error',
+      'react/no-danger': 'error',
+    },
+  },
+  {
+    // Build configuration runs in Node.
+    files: ['client/vite.config.js'],
+    languageOptions: { globals: { ...globals.node } },
   },
   {
     // Shared code runs in both Node and the browser
