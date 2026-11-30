@@ -5,7 +5,7 @@
  * so page scripts can never read it. The access token is returned in the JSON body.
  */
 import { Router } from 'express';
-import { requireAuth, requestMeta } from '../../http/middleware.js';
+import { requireAuth, requestMeta, accessFor } from '../../http/middleware.js';
 import { getUser } from '../users/service.js';
 
 export const REFRESH_COOKIE = 'hms_rt';
@@ -94,7 +94,13 @@ export function authRoutes({ auth, config }) {
     '/me',
     authed,
     wrap(async (req, res) => {
-      res.json({ user: await getUser(req.ctx, req.auth.userId), session: req.auth });
+      const access = await accessFor(req);
+      res.json({
+        user: await getUser(req.ctx, req.auth.userId),
+        session: req.auth,
+        roles: access.roles,
+        permissions: [...access.permissions].sort(),
+      });
     }),
   );
 

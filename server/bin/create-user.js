@@ -2,10 +2,11 @@
 /**
  * Create a user account from the command line (e.g. the first administrator).
  *
- *   npm run user:create -- --facility KSM01 --username admin --name "System Administrator"
+ *   npm run user:create -- --facility KSM01 --username admin --name "System Administrator" --role super_admin
  *
  * A strong temporary password is generated and printed once; the user must change it at
- * first sign-in. Roles and permissions are assigned in the RBAC step.
+ * first sign-in. --role assigns a role (by code) at every facility of the organisation;
+ * further roles are assigned in the user administration screens.
  */
 import { parseArgs } from 'node:util';
 import { HybridLogicalClock } from '@jatelo-hms/shared/sync/hlc';
@@ -14,6 +15,7 @@ import { createDb } from '../src/db/index.js';
 import { createWriteContext } from '../src/core/records.js';
 import { AppError } from '../src/core/errors.js';
 import { createUser, generateTemporaryPassword } from '../src/modules/users/service.js';
+import { ensureSystemRoles, assignRole } from '../src/modules/rbac/service.js';
 
 const out = (s) => process.stdout.write(`${s}\n`);
 
@@ -24,6 +26,7 @@ const { values: a } = parseArgs({
     name: { type: 'string' },
     email: { type: 'string', default: '' },
     phone: { type: 'string', default: '' },
+    role: { type: 'string' },
   },
 });
 
@@ -42,6 +45,15 @@ async function main() {
       db,
       clock: new HybridLogicalClock({ nodeId: `${facility.code}-SETUP` }),
     });
+    // Check the role BEFORE creating the user, so a typo leaves nothing half-done.
+    let role = null;
+    if (a.role) {
+      await ensureSystemRoles(ctx, facility.organization_id);
+      role = await db('roles')
+        .where({ organization_id: facility.organization_id, code: a.role, is_deleted: false })
+        .first('id');
+      if (!role) throw new Error(`Role "${a.role}" does not exist`);
+    }
     const password = generateTemporaryPassword();
     const user = await createUser(ctx, {
       organizationId: facility.organization_id,
@@ -52,7 +64,17 @@ async function main() {
       password,
       mustChangePassword: true,
     });
-    out(`User created : ${user.fullName} (${user.username})`);
+    if (role) {
+      // The command line runs with full authority (whoever runs it controls the server).
+      await assignRole(
+        ctx,
+        facility.organization_id,
+        { isSuperAdmin: true, permissions: new Set() },
+        user.id,
+        { roleId: role.id },
+      );
+    }
+    out(`User created : ${user.fullName} (${user.username})${a.role ? ` — role ${a.role}` : ''}`);
     out(`Facility     : ${facility.name} [${facility.code}]`);
     out(`Temporary password (shown once, must be changed at first sign-in):\n\n    ${password}\n`);
   } finally {

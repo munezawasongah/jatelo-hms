@@ -25,6 +25,7 @@ import {
   isUniqueViolation,
 } from '../../core/errors.js';
 import { newRow, updateVersioned, fromRow, toColumns, withTrx } from '../../core/records.js';
+import { ensureSystemRoles } from '../rbac/service.js';
 
 const ts = { timestamps: ['registered_at', 'last_seen_at', 'last_sync_at', 'revoked_at'] };
 
@@ -52,7 +53,11 @@ async function mustExist(ctx, table, where, label) {
 export async function createOrganization(ctx, input) {
   const data = validate(OrganizationCreate, input);
   const row = newRow(ctx, null, toColumns(data));
-  await ctx.db('organizations').insert(row);
+  await ctx.db.transaction(async (trx) => {
+    await trx('organizations').insert(row);
+    // Every organisation starts with the built-in roles (super admin, doctor, nurse…).
+    await ensureSystemRoles(withTrx(ctx, trx), row.id);
+  });
   return getOrganization(ctx, row.id);
 }
 

@@ -14,7 +14,9 @@
     "./numbering": "./numbering.js",
     "./reference/kenya": "./reference/kenya.js",
     "./schemas/tenancy": "./schemas/tenancy.js",
-    "./schemas/auth": "./schemas/auth.js"
+    "./schemas/auth": "./schemas/auth.js",
+    "./permissions/catalogue": "./permissions/catalogue.js",
+    "./schemas/rbac": "./schemas/rbac.js"
   },
   "dependencies": {
     "zod": "^4.6.7"

@@ -8,6 +8,9 @@ import { createTokenService } from '../core/tokens.js';
 import { encryptionKeyFrom } from '../core/crypto.js';
 import { createAuthService } from '../modules/auth/service.js';
 import { authRoutes } from '../modules/auth/routes.js';
+import { rbacRoutes } from '../modules/rbac/routes.js';
+import { userRoutes } from '../modules/users/routes.js';
+import { facilityRoutes } from '../modules/facilities/routes.js';
 import { writeContext, notFound, errorHandler } from './middleware.js';
 
 /**
@@ -28,6 +31,9 @@ export function createApp({ config, db, clock, now }) {
   app.use(writeContext({ db, clock, now }));
 
   app.use('/api/auth', authRoutes({ auth, config }));
+  app.use('/api/users', userRoutes({ auth }));
+  app.use('/api/facilities', facilityRoutes({ auth }));
+  app.use('/api', rbacRoutes({ auth }));
 
   app.use(notFound);
   app.use(errorHandler);
