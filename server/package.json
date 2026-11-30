@@ -1,0 +1,10 @@
+{
+  "name": "@jatelo-hms/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API server shared by the cloud deployment and the on-premise facility server",
+  "type": "module",
+  "dependencies": {
+    "@jatelo-hms/shared": "0.1.0"
+  }
+}

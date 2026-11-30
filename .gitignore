@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+certs/
+
+# Runtime data (patient data must never reach git)
+data/
+storage/
+backups/
+logs/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Build output
+dist/
+build/
+out/
+coverage/
+desktop/release/
+installer/windows/output/
+installer/windows/vendor/
+*.tsbuildinfo
+
+# Tooling
+.vite/
+.cache/
+.eslintcache
+playwright-report/
+test-results/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp

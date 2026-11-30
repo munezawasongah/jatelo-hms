@@ -1,0 +1,12 @@
+{
+  "name": "@jatelo-hms/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Code shared by server, client and desktop: brand config, schemas, sync rules, permissions, i18n, clinical calculators",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./brand": "./brand.config.js"
+  }
+}

@@ -1,0 +1,13 @@
+node_modules/
+package-lock.json
+dist/
+build/
+out/
+coverage/
+data/
+storage/
+backups/
+logs/
+desktop/release/
+installer/windows/output/
+installer/windows/vendor/

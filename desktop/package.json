@@ -1,0 +1,10 @@
+{
+  "name": "@jatelo-hms/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows desktop app (Electron) wrapping the PWA",
+  "type": "module",
+  "dependencies": {
+    "@jatelo-hms/shared": "0.1.0"
+  }
+}
