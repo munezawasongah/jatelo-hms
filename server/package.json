@@ -8,7 +8,8 @@
     "migrate": "node bin/migrate.js",
     "facility:init": "node bin/init-facility.js",
     "start": "node src/server.js",
-    "user:create": "node bin/create-user.js"
+    "user:create": "node bin/create-user.js",
+    "audit:verify": "node bin/verify-audit.js"
   },
   "dependencies": {
     "@jatelo-hms/shared": "0.1.0",

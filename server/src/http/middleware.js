@@ -1,10 +1,12 @@
 /**
- * Shared HTTP middleware: request write-context, authentication, error responses.
+ * Shared HTTP middleware: request write-context, authentication, permission checks, audited
+ * changes, error responses.
  */
 import { AppError } from '../core/errors.js';
-import { createWriteContext } from '../core/records.js';
+import { createWriteContext, withTrx } from '../core/records.js';
 import { logError } from '../core/log.js';
 import { effectivePermissions } from '../modules/rbac/service.js';
+import { recordAudit } from '../modules/audit/service.js';
 
 /** Request metadata used for audit and login records. */
 export function requestMeta(req) {
@@ -23,6 +25,14 @@ export function requestMeta(req) {
 export function writeContext({ db, clock, now }) {
   return (req, _res, next) => {
     req.ctx = createWriteContext({ db, clock, now, deviceId: req.get('x-device-id') || null });
+    // Who and where, for the audit trail. Filled in further by requireAuth.
+    req.ctx.meta = {
+      ip: req.ip ?? '',
+      userAgent: req.get('user-agent') ?? '',
+      sessionId: null,
+      facilityId: null,
+      orgId: null,
+    };
     next();
   };
 }
@@ -43,6 +53,12 @@ export function requireAuth(auth, { allowPasswordChange = false } = {}) {
         ...req.ctx,
         userId: req.auth.userId,
         deviceId: req.auth.deviceId ?? req.ctx.deviceId,
+        meta: {
+          ...req.ctx.meta,
+          sessionId: req.auth.sessionId,
+          facilityId: req.auth.facilityId,
+          orgId: req.auth.orgId,
+        },
       };
       if (req.auth.mustChangePassword && !allowPasswordChange) {
         return next(
@@ -119,6 +135,7 @@ export function requirePermission(keys, { facilityParam } = {}) {
       const facilityId = facilityParam ? req.params[facilityParam] : req.auth.facilityId;
       const access = await accessFor(req, facilityId);
       if (!any.some((k) => access.permissions.has(k))) {
+        await auditDenied(req, any, facilityId);
         return next(new AppError(403, 'FORBIDDEN', 'You do not have permission to do this'));
       }
       req.access = access;
@@ -127,6 +144,44 @@ export function requirePermission(keys, { facilityParam } = {}) {
       next(err);
     }
   };
+}
+
+/** Refused requests go to the audit trail; a failure to record must not change the reply. */
+async function auditDenied(req, permissions, facilityId) {
+  try {
+    await recordAudit(req.ctx, {
+      action: 'security.permission_denied',
+      entityType: 'route',
+      outcome: 'denied',
+      facilityId: req.auth.facilityId,
+      metadata: {
+        method: req.method,
+        path: `${req.baseUrl}${req.route?.path ?? req.path}`,
+        required: permissions,
+        targetFacilityId: facilityId ?? null,
+      },
+    });
+  } catch (err) {
+    logError(err, { where: 'auditDenied' });
+  }
+}
+
+/**
+ * Run a change and write its audit entry in ONE transaction: both are saved or neither.
+ * @template T
+ * @param {import('express').Request} req
+ * @param {(ctx: any) => Promise<T>} change does the work with the transactional context
+ * @param {(result: T, ctx: any) => object | Promise<object> | null} describe the audit event
+ * @returns {Promise<T>}
+ */
+export function audited(req, change, describe) {
+  return req.ctx.db.transaction(async (trx) => {
+    const ctx = withTrx(req.ctx, trx);
+    const result = await change(ctx);
+    const event = await describe(result, ctx);
+    if (event) await recordAudit(ctx, event);
+    return result;
+  });
 }
 
 /** Wrap an async route handler so errors reach the error handler. */

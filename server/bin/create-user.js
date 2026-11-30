@@ -16,6 +16,7 @@ import { createWriteContext } from '../src/core/records.js';
 import { AppError } from '../src/core/errors.js';
 import { createUser, generateTemporaryPassword } from '../src/modules/users/service.js';
 import { ensureSystemRoles, assignRole } from '../src/modules/rbac/service.js';
+import { recordAudit } from '../src/modules/audit/service.js';
 
 const out = (s) => process.stdout.write(`${s}\n`);
 
@@ -64,15 +65,32 @@ async function main() {
       password,
       mustChangePassword: true,
     });
+    const cli = { facilityId: facility.id, orgId: facility.organization_id, ip: 'command-line' };
+    await recordAudit(ctx, {
+      ...cli,
+      action: 'user.created',
+      entityType: 'user',
+      entityId: user.id,
+      after: user,
+      metadata: { via: 'user:create' },
+    });
     if (role) {
       // The command line runs with full authority (whoever runs it controls the server).
-      await assignRole(
+      const assignment = await assignRole(
         ctx,
         facility.organization_id,
         { isSuperAdmin: true, permissions: new Set() },
         user.id,
         { roleId: role.id },
       );
+      await recordAudit(ctx, {
+        ...cli,
+        action: 'user.role_assigned',
+        entityType: 'user',
+        entityId: user.id,
+        after: assignment,
+        metadata: { via: 'user:create' },
+      });
     }
     out(`User created : ${user.fullName} (${user.username})${a.role ? ` — role ${a.role}` : ''}`);
     out(`Facility     : ${facility.name} [${facility.code}]`);

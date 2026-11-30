@@ -16,7 +16,8 @@
     "./schemas/tenancy": "./schemas/tenancy.js",
     "./schemas/auth": "./schemas/auth.js",
     "./permissions/catalogue": "./permissions/catalogue.js",
-    "./schemas/rbac": "./schemas/rbac.js"
+    "./schemas/rbac": "./schemas/rbac.js",
+    "./schemas/audit": "./schemas/audit.js"
   },
   "dependencies": {
     "zod": "^4.6.7"

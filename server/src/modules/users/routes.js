@@ -1,12 +1,22 @@
 /**
  * /api/users — user administration and role assignment.
- * Every route is limited to users of the caller's own organisation.
+ * Every route is limited to users of the caller's own organisation. Every change is written
+ * to the audit trail in the same transaction as the change itself.
  */
 import { Router } from 'express';
-import { requireAuth, requirePermission, accessFor, handle } from '../../http/middleware.js';
+import {
+  requireAuth,
+  requirePermission,
+  accessFor,
+  audited,
+  handle,
+} from '../../http/middleware.js';
 import { NotFoundError } from '../../core/errors.js';
+import { diff } from '../audit/service.js';
 import * as users from './service.js';
 import * as rbac from '../rbac/service.js';
+
+const USER = 'user';
 
 const version = (req) => Number(req.body?.version);
 
@@ -51,10 +61,11 @@ export function userRoutes({ auth }) {
     '/',
     requirePermission('users.manage'),
     handle(async (req, res) => {
-      const created = await users.createUser(req.ctx, {
-        ...req.body,
-        organizationId: req.auth.orgId,
-      });
+      const created = await audited(
+        req,
+        (ctx) => users.createUser(ctx, { ...req.body, organizationId: req.auth.orgId }),
+        (u) => ({ action: 'user.created', entityType: USER, entityId: u.id, after: u }),
+      );
       res.status(201).json(created);
     }),
   );
@@ -69,8 +80,14 @@ export function userRoutes({ auth }) {
     '/:id',
     requirePermission('users.manage'),
     handle(async (req, res) => {
-      await userInOrg(req);
-      res.json(await users.updateUser(req.ctx, req.params.id, version(req), req.body));
+      const before = users.publicUser(await userInOrg(req));
+      res.json(
+        await audited(
+          req,
+          (ctx) => users.updateUser(ctx, req.params.id, version(req), req.body),
+          (u) => ({ action: 'user.updated', entityType: USER, entityId: u.id, ...diff(before, u) }),
+        ),
+      );
     }),
   );
 
@@ -78,10 +95,21 @@ export function userRoutes({ auth }) {
     '/:id/status',
     requirePermission('users.manage'),
     handle(async (req, res) => {
-      await userInOrg(req);
+      const before = users.publicUser(await userInOrg(req));
       if (req.body?.status !== 'active')
         await rbac.assertNotLastSuperAdmin(req.ctx, req.auth.orgId, req.params.id);
-      res.json(await users.setUserStatus(req.ctx, req.params.id, version(req), req.body?.status));
+      res.json(
+        await audited(
+          req,
+          (ctx) => users.setUserStatus(ctx, req.params.id, version(req), req.body?.status),
+          (u) => ({
+            action: 'user.status_changed',
+            entityType: USER,
+            entityId: u.id,
+            ...diff(before, u),
+          }),
+        ),
+      );
     }),
   );
 
@@ -90,7 +118,18 @@ export function userRoutes({ auth }) {
     requirePermission('users.reset_password'),
     handle(async (req, res) => {
       await userInOrg(req);
-      res.json(await users.adminResetPassword(req.ctx, req.params.id, version(req)));
+      res.json(
+        await audited(
+          req,
+          (ctx) => users.adminResetPassword(ctx, req.params.id, version(req)),
+          (r) => ({
+            action: 'user.password_reset',
+            entityType: USER,
+            entityId: r.user.id,
+            metadata: { mustChangePassword: true, sessionsEnded: true },
+          }),
+        ),
+      );
     }),
   );
 
@@ -98,8 +137,23 @@ export function userRoutes({ auth }) {
     '/:id/unlock',
     requirePermission('users.reset_password'),
     handle(async (req, res) => {
-      await userInOrg(req);
-      res.json(await users.unlockUser(req.ctx, req.params.id));
+      const before = await userInOrg(req);
+      res.json(
+        await audited(
+          req,
+          (ctx) => users.unlockUser(ctx, req.params.id),
+          (u) => ({
+            action: 'user.unlocked',
+            entityType: USER,
+            entityId: u.id,
+            metadata: {
+              wasLockedUntil: before.locked_until
+                ? new Date(before.locked_until).toISOString()
+                : null,
+            },
+          }),
+        ),
+      );
     }),
   );
 
@@ -117,17 +171,19 @@ export function userRoutes({ auth }) {
     requirePermission('users.manage'),
     handle(async (req, res) => {
       await userInOrg(req);
-      res
-        .status(201)
-        .json(
-          await rbac.assignRole(
-            req.ctx,
-            req.auth.orgId,
-            await accessFor(req),
-            req.params.id,
-            req.body,
-          ),
-        );
+      const actor = await accessFor(req);
+      res.status(201).json(
+        await audited(
+          req,
+          (ctx) => rbac.assignRole(ctx, req.auth.orgId, actor, req.params.id, req.body),
+          (a) => ({
+            action: 'user.role_assigned',
+            entityType: USER,
+            entityId: req.params.id,
+            after: a,
+          }),
+        ),
+      );
     }),
   );
 
@@ -136,12 +192,20 @@ export function userRoutes({ auth }) {
     requirePermission('users.manage'),
     handle(async (req, res) => {
       await userInOrg(req);
-      await rbac.revokeRole(
-        req.ctx,
-        req.auth.orgId,
-        await accessFor(req),
-        req.params.id,
-        req.params.assignmentId,
+      const actor = await accessFor(req);
+      const before = (await rbac.listUserRoles(req.ctx, req.auth.orgId, req.params.id)).find(
+        (a) => a.id === req.params.assignmentId,
+      );
+      await audited(
+        req,
+        (ctx) =>
+          rbac.revokeRole(ctx, req.auth.orgId, actor, req.params.id, req.params.assignmentId),
+        () => ({
+          action: 'user.role_revoked',
+          entityType: USER,
+          entityId: req.params.id,
+          before: before ?? { assignmentId: req.params.assignmentId },
+        }),
       );
       res.status(204).end();
     }),

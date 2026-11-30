@@ -431,3 +431,27 @@ export async function assertNotLastSuperAdmin(ctx, orgId, userId) {
     );
   }
 }
+
+/**
+ * Which facilities' records a user may see for a permission (audit trail, break-the-glass
+ * reviews…). `all` is true when the permission is held organisation-wide (a role with no
+ * facility, or super administrator); otherwise only the listed facilities are visible.
+ * @returns {Promise<{ all: boolean, facilityIds: string[] }>}
+ */
+export async function permissionScope(ctx, userId, orgId, permission) {
+  const orgWide = await effectivePermissions(ctx, userId, null);
+  if (orgWide.isSuperAdmin || orgWide.permissions.has(permission)) {
+    return { all: true, facilityIds: [] };
+  }
+  const facilityIds = [];
+  const facilities = await ctx
+    .db('facilities')
+    .where({ organization_id: orgId, is_deleted: false })
+    .pluck('id');
+  for (const id of facilities) {
+    if ((await effectivePermissions(ctx, userId, id)).permissions.has(permission)) {
+      facilityIds.push(id);
+    }
+  }
+  return { all: false, facilityIds };
+}

@@ -9,6 +9,8 @@
  *  - Every access token is checked against its session, so logout/suspension is immediate.
  *  - A TOTP code can never be used twice; recovery codes are single-use.
  *  - PIN login only works on a device where the same user did a full login in the last 12 h.
+ *  - Sign-ins, failures, lockouts, sign-outs, token theft and credential changes are written
+ *    to the hash-chained audit trail.
  */
 import { authenticator as baseAuthenticator } from 'otplib';
 import { randomInt } from 'node:crypto';
@@ -28,6 +30,7 @@ import { newRow as syncedRow, withTrx } from '../../core/records.js';
 const newRow = (ctx, facilityId, data) => syncedRow(ctx, facilityId, data, { local: true });
 import { hashSecret, verifySecret, burnVerifyTime, needsRehash } from '../../core/passwords.js';
 import { encrypt, decrypt, sha256, randomToken } from '../../core/crypto.js';
+import { recordAudit } from '../audit/service.js';
 import { ttlSeconds, TokenError } from '../../core/tokens.js';
 import {
   publicUser,
@@ -95,6 +98,28 @@ export function createAuthService({ config, tokens, encryptionKey }) {
     { username, userId = null, method, success, reason = '' },
     meta,
   ) {
+    if (!success) {
+      // Successful sign-ins are audited when the session is created (with its id).
+      await recordAudit(ctx, {
+        action:
+          reason === 'locked_now'
+            ? 'auth.account_locked'
+            : method === 'step_up'
+              ? 'auth.password_confirm_failed'
+              : 'auth.sign_in_failed',
+        entityType: 'user',
+        entityId: userId ?? '',
+        outcome: 'failure',
+        reason,
+        actorUserId: userId,
+        actorUsername: String(username),
+        sessionId: ctx.meta?.sessionId ?? null,
+        facilityId,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { method },
+      });
+    }
     await ctx.db('login_attempts').insert(
       newRow({ ...ctx, deviceId: meta.deviceId ?? null }, facilityId, {
         username: String(username).slice(0, 40),
@@ -163,6 +188,19 @@ export function createAuthService({ config, tokens, encryptionKey }) {
         locked_until: null,
         pin_failed_attempts: 0,
         last_login_at: now.toISOString(),
+      });
+      await recordAudit(withTrx(ctx, trx), {
+        action: 'auth.signed_in',
+        entityType: 'user',
+        entityId: user.id,
+        actorUserId: user.id,
+        actorUsername: user.username,
+        sessionId: session.id,
+        facilityId: facility.id,
+        orgId: user.organization_id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        metadata: { method, deviceId: device?.id ?? null },
       });
     });
     return buildTokens(
@@ -454,6 +492,16 @@ export function createAuthService({ config, tokens, encryptionKey }) {
         .where({ id: session.id })
         .whereNull('revoked_at')
         .update({ revoked_at: now.toISOString(), revoke_reason: 'token_reuse' });
+      await recordAudit(ctx, {
+        action: 'auth.token_reuse_detected',
+        entityType: 'session',
+        entityId: session.id,
+        outcome: 'denied',
+        actorUserId: session.user_id,
+        sessionId: session.id,
+        facilityId: session.facility_id,
+        reason: 'A used refresh token was presented again; the session was ended',
+      });
       throw new AuthError(
         'SESSION_REVOKED',
         'Your session was ended for security reasons. Please sign in again.',
@@ -504,10 +552,57 @@ export function createAuthService({ config, tokens, encryptionKey }) {
       .where({ id: sessionId })
       .whereNull('revoked_at')
       .update({ revoked_at: ctx.now().toISOString(), revoke_reason: 'logout' });
+    await recordAudit(ctx, {
+      action: 'auth.signed_out',
+      entityType: 'session',
+      entityId: sessionId,
+      sessionId,
+    });
   }
 
   async function logoutAll(ctx, userId) {
     await revokeAllSessions(ctx, userId, 'logout_all');
+    await recordAudit(ctx, {
+      action: 'auth.signed_out_everywhere',
+      entityType: 'user',
+      entityId: userId,
+    });
+  }
+
+  /**
+   * Ask a signed-in user for their password again before a sensitive action (e.g. break-the-
+   * glass). Wrong passwords count towards the lockout exactly like failed sign-ins.
+   * @returns {Promise<boolean>}
+   */
+  async function confirmPassword(ctx, userId, password, meta = {}) {
+    const user = await getUserRow(ctx, userId);
+    assertUsable(user, ctx.now());
+    const facilityId = ctx.meta?.facilityId;
+    if (await verifySecret(user.password_hash, String(password ?? ''))) {
+      if (Number(user.failed_attempts) > 0) {
+        await ctx.db('users').where({ id: user.id }).update({ failed_attempts: 0 });
+      }
+      return true;
+    }
+    const locked = await registerFailure(ctx, user);
+    await recordAttempt(
+      ctx,
+      facilityId,
+      {
+        username: user.username,
+        userId: user.id,
+        method: 'step_up',
+        success: false,
+        reason: locked ? 'locked_now' : 'bad_password',
+      },
+      meta,
+    );
+    if (locked) {
+      throw new AuthError('ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.', 423, {
+        lockedUntil: new Date(ctx.now().getTime() + lockoutMs).toISOString(),
+      });
+    }
+    return false;
   }
 
   /** Validate a bearer token and its session. Returns the auth context for the request. */
@@ -582,6 +677,12 @@ export function createAuthService({ config, tokens, encryptionKey }) {
       .whereNot({ id: auth.sessionId })
       .whereNull('revoked_at')
       .update({ revoked_at: ctx.now().toISOString(), revoke_reason: 'password_changed' });
+    await recordAudit(ctx, {
+      action: 'auth.password_changed',
+      entityType: 'user',
+      entityId: user.id,
+      metadata: { wasTemporary: isTrue(user.must_change_password), otherSessionsEnded: true },
+    });
     const fresh = await getUserRow(ctx, user.id);
     const facility = await ctx.db('facilities').where({ id: auth.facilityId }).first();
     const accessToken = await tokens.signAccess({
@@ -630,6 +731,11 @@ export function createAuthService({ config, tokens, encryptionKey }) {
         updated_by: user.id,
         hlc: ctx.clock.tick(),
       });
+    await recordAudit(ctx, {
+      action: user.pin_hash ? 'auth.pin_changed' : 'auth.pin_set',
+      entityType: 'user',
+      entityId: user.id,
+    });
     return { hasPin: true };
   }
 
@@ -691,6 +797,12 @@ export function createAuthService({ config, tokens, encryptionKey }) {
           updated_by: user.id,
           hlc: ctx.clock.tick(),
         });
+      await recordAudit(t, {
+        action: 'auth.mfa_enabled',
+        entityType: 'user',
+        entityId: user.id,
+        metadata: { recoveryCodesIssued: RECOVERY_CODE_COUNT },
+      });
     });
     return { enabled: true, recoveryCodes: codes };
   }
@@ -721,6 +833,11 @@ export function createAuthService({ config, tokens, encryptionKey }) {
           updated_by: user.id,
           hlc: ctx.clock.tick(),
         });
+      await recordAudit(withTrx(ctx, trx), {
+        action: 'auth.mfa_disabled',
+        entityType: 'user',
+        entityId: user.id,
+      });
     });
     return { enabled: false };
   }
@@ -732,6 +849,7 @@ export function createAuthService({ config, tokens, encryptionKey }) {
     refresh,
     logout,
     logoutAll,
+    confirmPassword,
     authenticate,
     changePassword,
     setPin,

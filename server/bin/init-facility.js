@@ -17,6 +17,7 @@ import { loadConfig, ConfigError } from '../src/config/index.js';
 import { createDb, migrateLatest } from '../src/db/index.js';
 import { createWriteContext } from '../src/core/records.js';
 import { AppError } from '../src/core/errors.js';
+import { recordAudit } from '../src/modules/audit/service.js';
 import {
   createOrganization,
   getOrganization,
@@ -83,6 +84,35 @@ async function main() {
       const device = await registerDevice(ctx, facility.id, {
         name: `${facility.name} server`,
         kind: 'local_server',
+      });
+
+      const cli = { facilityId: facility.id, orgId: org.id, ip: 'command-line' };
+      const metadata = { via: 'facility:init' };
+      if (!a['org-id']) {
+        await recordAudit(ctx, {
+          ...cli,
+          action: 'organization.created',
+          entityType: 'organization',
+          entityId: org.id,
+          after: org,
+          metadata,
+        });
+      }
+      await recordAudit(ctx, {
+        ...cli,
+        action: 'facility.created',
+        entityType: 'facility',
+        entityId: facility.id,
+        after: facility,
+        metadata,
+      });
+      await recordAudit(ctx, {
+        ...cli,
+        action: 'device.registered',
+        entityType: 'device',
+        entityId: device.id,
+        after: device,
+        metadata,
       });
       return { org, facility, device };
     });
