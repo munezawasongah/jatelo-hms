@@ -128,7 +128,7 @@ describe('encrypted SQLite', () => {
   });
   afterAll(async () => {
     await db?.destroy();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it('reports its dialect', () => expect(dialectOf(db)).toBe('sqlite'));

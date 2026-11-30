@@ -90,6 +90,12 @@ function createEncryptedSqlite(db) {
           // Fails here if the key is wrong.
           conn.prepare('SELECT count(*) FROM sqlite_master').get();
         } catch (err) {
+          // Close the handle immediately: on Windows an open handle locks the file.
+          try {
+            conn.close();
+          } catch {
+            /* already closed */
+          }
           done(new DatabaseKeyError(err), conn);
           return;
         }
