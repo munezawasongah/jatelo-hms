@@ -4,7 +4,14 @@
   "private": true,
   "description": "API server shared by the cloud deployment and the on-premise facility server",
   "type": "module",
+  "scripts": {
+    "migrate": "node bin/migrate.js"
+  },
   "dependencies": {
-    "@jatelo-hms/shared": "0.1.0"
+    "@jatelo-hms/shared": "0.1.0",
+    "better-sqlite3-multiple-ciphers": "^12.11.1",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   }
 }

@@ -7,6 +7,9 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
-    "./brand": "./brand.config.js"
+    "./brand": "./brand.config.js",
+    "./ids": "./ids/uuidv7.js",
+    "./sync/hlc": "./sync/hlc.js",
+    "./sync/kinds": "./sync/kinds.js"
   }
 }
