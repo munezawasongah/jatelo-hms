@@ -19,8 +19,10 @@ const REASONS = {
 
 export function Login() {
   const canPin = Boolean(device.value) && pinAccounts.value.length > 0 && online.value;
-  const [mode, setMode] = useState(canPin && endReason.value === 'switchUser' ? 'pin' : 'password');
   const reason = endReason.value;
+  // Until the person chooses, "Switch user" opens the PIN tiles (once they have loaded).
+  const [choice, setMode] = useState(null);
+  const mode = choice ?? (canPin && reason === 'switchUser' ? 'pin' : 'password');
 
   return (
     <AuthLayout title={mode === 'pin' ? t('pin.title') : t('login.title')}>

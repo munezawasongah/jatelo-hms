@@ -67,6 +67,11 @@ export default [
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
+    // End-to-end tests run code inside the browser page too.
+    files: ['tests/e2e/**/*.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     files: ['tests/**/*.js', '**/*.test.js'],
     languageOptions: { globals: { ...globals.node } },
     rules: { 'no-console': 'off' },

@@ -296,6 +296,28 @@ describe('rate limiting', () => {
     // Even the right password waits until the window passes.
     expect((await login(app, 'beta')).status).toBe(429);
   });
+
+  it('never counts an app opening without a session against the sign-in limit', async () => {
+    const { app: fresh, db: freshDb } = await setup('limits2.db', { AUTH_RATE_LIMIT_MAX: '2' });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const r = await request(fresh).post('/api/auth/refresh');
+        expect(r.status).toBe(401);
+        expect(r.body.error.code).toBe('SESSION_EXPIRED');
+      }
+      expect((await login(fresh, 'alpha')).status).toBe(200);
+      // A refresh with a (stolen or stale) cookie still counts.
+      for (let i = 0; i < 2; i += 1) {
+        await request(fresh).post('/api/auth/refresh').set('cookie', 'hms_rt=not-a-real-token');
+      }
+      expect(
+        (await request(fresh).post('/api/auth/refresh').set('cookie', 'hms_rt=still-not-real'))
+          .status,
+      ).toBe(429);
+    } finally {
+      await freshDb.destroy();
+    }
+  });
 });
 
 describe('unexpected errors', () => {

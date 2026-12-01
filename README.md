@@ -50,7 +50,14 @@ npm run check
 | `npm run format`        | Format all files with Prettier |
 | `npm test`              | Run the test suite             |
 | `npm run test:coverage` | Tests with coverage report     |
+| `npm run test:e2e`      | Browser tests of the whole app |
 | `npm run check`         | Lint + format check + tests    |
+
+`npm run test:e2e` builds the client, starts a test server with its own temporary database
+and drives the app in a real browser (Microsoft Edge on Windows, Chrome elsewhere; or set
+`HMS_E2E_BROWSER` to a browser's path). It covers sign-in, forced password change, two-step
+sign-in, PIN quick switch, offline sign-in, the idle lock, language and theme, and signing
+out every tab. A report is written to `playwright-report/`.
 
 ---
 

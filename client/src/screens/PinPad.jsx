@@ -1,6 +1,7 @@
 /**
  * PIN entry: on-screen keypad for touch screens, and the physical keyboard (digits,
- * Backspace, Enter). Submits automatically at 6 digits, or with Enter / OK from 4.
+ * Backspace, Enter) whenever the pad is showing, wherever the focus is (except in a text
+ * box). Submits automatically at 6 digits, or with Enter / OK from 4.
  */
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n/index.js';
@@ -10,11 +11,17 @@ const MIN = 4;
 const MAX = 6;
 
 export function PinPad({ label, busy, onSubmit }) {
-  const [pin, setPin] = useState('');
-  const ref = useRef(null);
+  const [pin, setPinState] = useState('');
+  const pinRef = useRef('');
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const setPin = (v) => {
+    pinRef.current = v;
+    setPinState(v);
+  };
 
   const submit = async (value) => {
-    if (value.length < MIN || busy) return;
+    if (value.length < MIN || busyRef.current) return;
     try {
       await onSubmit(value);
     } finally {
@@ -22,24 +29,30 @@ export function PinPad({ label, busy, onSubmit }) {
     }
   };
   const press = (d) => {
-    if (busy) return;
-    const next = (pin + d).slice(0, MAX);
+    if (busyRef.current) return;
+    const next = (pinRef.current + d).slice(0, MAX);
     setPin(next);
     if (next.length === MAX) void submit(next);
   };
+  const back = () => setPin(pinRef.current.slice(0, -1));
 
-  useEffect(() => ref.current?.focus(), []);
-
-  const onKey = (e) => {
-    if (/^\d$/.test(e.key)) press(e.key);
-    else if (e.key === 'Backspace') setPin(pin.slice(0, -1));
-    else if (e.key === 'Enter') void submit(pin);
-    else return;
-    e.preventDefault();
-  };
+  useEffect(() => {
+    const onKey = (e) => {
+      const el = e.target;
+      if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') back();
+      else if (e.key === 'Enter') void submit(pinRef.current);
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
-    <div ref={ref} tabIndex={0} onKeyDown={onKey} aria-label={label} role="group">
+    <div aria-label={label} role="group">
       <p style={{ textAlign: 'center', margin: '0 0 0.25rem' }}>{label}</p>
       <div class="pin-dots" aria-live="polite" aria-label={t('pin.digits', { count: pin.length })}>
         {Array.from({ length: MAX }, (_, i) => (
@@ -52,13 +65,13 @@ export function PinPad({ label, busy, onSubmit }) {
             {d}
           </Button>
         ))}
-        <Button class="ghost" onClick={() => setPin(pin.slice(0, -1))} disabled={busy || !pin}>
+        <Button class="ghost" onClick={back} disabled={busy || !pin}>
           {t('pin.delete')}
         </Button>
         <Button class="secondary" onClick={() => press('0')} disabled={busy}>
           0
         </Button>
-        <Button onClick={() => submit(pin)} busy={busy} disabled={pin.length < MIN}>
+        <Button onClick={() => submit(pinRef.current)} busy={busy} disabled={pin.length < MIN}>
           {t('pin.ok')}
         </Button>
       </div>

@@ -223,7 +223,8 @@ export function apiRateLimit(config, tokens) {
 
 /**
  * Sign-in limit: AUTH_RATE_LIMIT_MAX failed sign-in or refresh attempts per IP address per
- * AUTH_RATE_LIMIT_WINDOW_MS. Successful attempts are not counted. Complements the per-account
+ * AUTH_RATE_LIMIT_WINDOW_MS. Successful attempts, and refreshes without a refresh cookie, are
+ * not counted. Complements the per-account
  * lockout by stopping one address from guessing across many accounts.
  */
 export function authRateLimit(config) {
@@ -233,6 +234,9 @@ export function authRateLimit(config) {
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
+    // An app opening without a saved session asks to refresh without a cookie. That is not
+    // a guess at anything, so it must never use up the sign-in budget of a shared network.
+    skip: (req) => req.originalUrl.startsWith('/api/auth/refresh') && !req.cookies?.hms_rt,
     keyGenerator: (req) => (req.rateLimitKey = `auth-ip:${ipKeyGenerator(req.ip ?? '')}`),
     handler: limitHandler(
       'TOO_MANY_SIGN_IN_ATTEMPTS',

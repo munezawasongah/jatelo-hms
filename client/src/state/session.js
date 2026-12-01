@@ -12,7 +12,7 @@
  */
 import { signal, computed } from '@preact/signals';
 import brand from '@jatelo-hms/shared/brand';
-import { createApi, ApiError, NetworkError } from '../lib/api.js';
+import { createApi, ApiError, NetworkError, readCookie, CSRF_COOKIE } from '../lib/api.js';
 import { db, getSetting, setSetting, deleteSetting, accountByUsername } from '../lib/db.js';
 import { createCredential, openCredential, jwtClaims } from '../lib/offline-auth.js';
 import { watchIdle } from '../lib/idle.js';
@@ -101,7 +101,12 @@ export async function boot() {
     facilityCode.value = server.value.facilityCode;
   await loadPinAccounts();
   channel?.addEventListener('message', onChannel);
-  // A refresh cookie from an earlier visit restores the session without a password.
+  // A refresh cookie from an earlier visit restores the session without a password. The
+  // readable CSRF cookie shares its lifetime, so without it there is nothing to restore.
+  if (!readCookie(CSRF_COOKIE)) {
+    status.value = 'signedOut';
+    return;
+  }
   try {
     const tokens = await api.refresh();
     const me = await api.get('/api/auth/me');
